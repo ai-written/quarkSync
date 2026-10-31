@@ -17,6 +17,21 @@ test('isShareDead：分享者用户封禁 / 41031 查看受限判为失效', () 
   assert.equal(isShareDead('API 返回错误 [403]: {"code":41031}'), true);
 });
 
+// 生产环境真实报错：好友取消分享 → 404 / 41012
+const DEAD_404 = 'API 返回错误 [404]: {"status":404,"code":41012,"message":"好友已取消了分享",'
+  + '"req_id":"9f3wuw-2b75cd9f123dd1","timestamp":1793361607,"metadata":'
+  + '{"_t_group":"0:_s_vp:1;9:_s_wx_channel_preview_back:3;13:_s_save_complete_auto_back:1",'
+  + '"_g_group":"12:_s_login_auto_save:1;10:_s_wb_atc:1;4:_s_wl:1;3:_s_vtp:1;0:_s_vp:1;8:_s_goback_auto_save:1;'
+  + '1:_s_ap:0;11:_s_unsupported_preview_guide_back:0;2:_s_bp:1;7:_s_goback_app_pop:1"}}';
+
+test('isShareDead：好友取消分享 / 41012 判为失效', () => {
+  assert.equal(isShareDead(DEAD_404), true);
+  assert.equal(isShareDead('好友已取消了分享'), true);
+  assert.equal(isShareDead('分享者已取消分享'), true);
+  assert.equal(isShareDead('该文件分享已取消'), true);
+  assert.equal(isShareDead('API 返回错误 [404]: {"code":41012}'), true);
+});
+
 test('isShareDead：失效 / 过期 / 违规 / 屏蔽等既有文案仍然认', () => {
   assert.equal(isShareDead('分享已失效'), true);
   assert.equal(isShareDead('该分享不存在'), true);

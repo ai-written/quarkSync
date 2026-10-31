@@ -699,6 +699,11 @@ export function isShareDead(msg) {
     // 却永远不清配置。对转存来说它与失效等价，按已失效处理。
     /分享者.{0,12}(被?封禁|被封|封号)/,
     /"code"\s*:\s*41031\b/,
+    // 好友取消分享：`404 / code 41012「好友已取消了分享」`。
+    // 旧规则只认「分享…取消」这种语序，抓不到「取消了分享」，于是被当成临时故障保留。
+    /(好友|分享者|对方|用户).{0,10}(已)?取消(了)?分享/,
+    /取消(了)分享/,
+    /"code"\s*:\s*41012\b/,
     /share\s*(not\s*(found|exist)|expired|invalid|deleted)/i,
     /(pwd_id|pwdid).{0,10}(invalid|not\s*found)/i,
   ];
