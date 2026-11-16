@@ -176,6 +176,7 @@ function validateConfig(c) {
   optionalInt('minFileSizeMB', 0);
   optionalInt('maxFilesPerShare', 0);
   optionalInt('cleanupAfterDays', 0);
+  optionalInt('qualityUpgradeHours', 0);
   optionalInt('pollInterval', 0);
   optionalInt('webPort', 1);
   optionalInt('days', 0);

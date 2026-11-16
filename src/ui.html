@@ -338,6 +338,11 @@
                 <input type="number" id="cleanupAfterDays" min="0">
                 <div class="hint">自动删除 N 天前同步的文件（云端 + 本地），0 禁用。</div>
               </div>
+              <label>4K 自动替换旧版（小时）</label>
+              <div>
+                <input type="number" id="qualityUpgradeHours" min="0">
+                <div class="hint">同一集出现更高画质（如 4K）时，若现有版本是 N 小时内转存/下载的，就自动替换掉旧版；超过 N 小时保留旧的（可能已经看过）。0 关闭，默认 24。</div>
+              </div>
             </div>
           </div>
 
@@ -956,6 +961,7 @@ async function loadConfig() {
   $('downloadDir').value = c.downloadDir ?? '';
   $('deleteAfterDownload').checked = Boolean(c.deleteAfterDownload);
   $('cleanupAfterDays').value = c.cleanupAfterDays ?? '';
+  $('qualityUpgradeHours').value = c.qualityUpgradeHours ?? 24;
   $('alistUrl').value = c.alistUrl ?? '';
   $('alistPath').value = c.alistPath ?? '';
   $('alistToken').value = c.alistToken ?? '';
@@ -1026,6 +1032,7 @@ $('saveBtn').onclick = async () => {
   setNum('maxFilesPerShare', 'maxFilesPerShare');
   setNum('pollInterval', 'pollInterval');
   setNum('cleanupAfterDays', 'cleanupAfterDays');
+  setNum('qualityUpgradeHours', 'qualityUpgradeHours');
   setNum('webPort', 'webPort');
 
   // hours 支持单位写法（1d/1w/1mo/1y/30m），因此按字符串处理：

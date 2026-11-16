@@ -259,6 +259,24 @@ test('未知发布组/版本标记：DDDZZTWO、FR、V3、GM、EP194 不算剧�
   }
 });
 
+test('第N话/回 也算集数：牧神记-108 与 牧神记-108-第108话… 是同一集', () => {
+  const a = '牧神记-108 4K.mp4';
+  const b = '牧神记-108-第108话 相逢何必曾相识.mp4';
+  assert.equal(getEpisodeGroup(a).loose, getEpisodeGroup(b).loose);
+  const { sets, skipped } = findDuplicateSets([
+    { file_name: a, size: 2280 },
+    { file_name: b, size: 855 },
+  ]);
+  assert.equal(skipped.length, 0);
+  assert.equal(sets.length, 1);
+  assert.equal(sets[0].keep.file_name, a);          // 4K 优先
+  assert.equal(sets[0].evidence, '画质不同');
+  // 季 + 话 也要认
+  const s = getEpisodeGroup('牧神记 第2季 第108话.mp4');
+  assert.equal(s.season, 2);
+  assert.equal(s.loose, getEpisodeGroup('牧神记 第2季 第108集.mp4').loose);
+});
+
 test('未知标记只在含中文的名字里忽略；英文剧名里的短大写片段仍算剧名', () => {
   // 英文剧名不做「短大写片段」剥离：Show-A 与 Show 可能是两部剧
   const { sets } = findDuplicateSets([

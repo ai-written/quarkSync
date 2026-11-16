@@ -886,7 +886,7 @@ function parseEpisodeInfo(fileName, { keepNoise = false } = {}) {
   m = name.match(/[Ss](\d+)\s*[Ee](?:\s*P\s*)?(\d+)/);
   if (m) return { season: +m[1], episode: +m[2], seasonKnown: true, notation: 'se' };
 
-  m = name.match(/第?\s*(\d+)\s*季.*?第?\s*(\d+)\s*集/);
+  m = name.match(/第?\s*(\d+)\s*季.*?第?\s*(\d+)\s*[集话話回]/);
   if (m) return { season: +m[1], episode: +m[2], seasonKnown: true, notation: 'seasonCn' };
 
   // 「第1季-02」「第1季 02」「.第1季.E02」：季与集之间只有分隔符（没写「集」字）。
@@ -899,7 +899,7 @@ function parseEpisodeInfo(fileName, { keepNoise = false } = {}) {
   m = name.match(/(?:^|[^\d])(\d{1,2})\s*[xX]\s*(\d{1,3})(?![\d])/);
   if (m) return { season: +m[1], episode: +m[2], seasonKnown: true, notation: 'x' };
 
-  m = name.match(/第?\s*(\d+)\s*集/);
+  m = name.match(/第?\s*(\d+)\s*[集话話回]/);
   if (m) return { season: 0, episode: +m[1], seasonKnown: false, notation: 'epCn' };
 
   // 只写了季、没写集（整季包）：宁可当作不认识，也不能让整季落进「取最长数字」而互相合并
@@ -984,7 +984,7 @@ function episodeShowLoose(fileName, episode) {
   );
   s = s.replace(/[-_.\s]*[Ss]\d{1,2}(?:[-_.\s]*[Ee]\d{1,3})?.*$/, '');   // S01E07 / S01
   s = s.replace(/[-_.\s]*第?\s*\d+\s*季.*$/, '');
-  s = s.replace(/[-_.\s]*第?\s*\d+\s*集.*$/, '');
+  s = s.replace(/[-_.\s]*第?\s*\d+\s*[集话話回].*$/, '');
   s = s.replace(/[-_.\s]*\d{1,2}\s*[xX]\s*\d{1,3}.*$/, '');              // 1x07
   // 从右往左剥尾部数字，**剥到解析出来的集数为止**：
   // - 画质标记被剥掉后可能露出新的尾部数字：吞噬星空-245_4K_1 → 吞噬星空-245_ _1，
@@ -1153,6 +1153,97 @@ export function indexHasSameEpisode(index, fileName) {
   if (info.season === null) return hit.seasons.size <= 1;
   if (hit.seasons.size === 0) return hit.unknown > 0;
   return hit.seasons.has(info.season);
+}
+
+// 在 files 里找出与 fileName 同一集的条目（季号合并规则同 indexHasSameEpisode，但返回具体文件）
+export function findEpisodeMatches(files, fileName) {
+  const info = getEpisodeGroup(fileName);
+  if (!info) return [];
+  const enriched = [];
+  for (const f of files) {
+    const fi = getEpisodeGroup(f.file_name || f.name);
+    if (fi && fi.loose === info.loose) enriched.push({ f, info: fi });
+  }
+  if (enriched.length === 0) return [];
+  const seasons = new Set(enriched.map(x => x.info.season).filter(s => s !== null));
+  if (info.season === null) return seasons.size <= 1 ? enriched.map(x => x.f) : [];
+  if (seasons.size === 0) return enriched.filter(x => x.info.season === null).map(x => x.f);
+  return enriched.filter(x => x.info.season === info.season).map(x => x.f);
+}
+
+// 文件时间（秒/毫秒都兼容）：优先创建时间，其次更新时间/本地 mtime
+export function fileTimestampMs(file) {
+  const raw = file?.created_at ?? file?.updated_at ?? file?.mtimeMs ?? file?.mtime;
+  if (raw === undefined || raw === null || raw === '') return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return String(raw).length <= 10 ? n * 1000 : n;
+}
+
+// 「4K 出现时自动替换旧版」判定：
+// - 新文件画质必须**高于**现有同集里最好的一份；
+// - 现有最好那份必须是 hours 小时内转存/下载的（超过就认为已经看过，不再替换）；
+// - hours <= 0 或时间未知时一律不升级（保守）。
+export function shouldUpgradeQuality(newFileName, existingFiles, hours = 24) {
+  const newQuality = getQualityScore(newFileName);
+  const result = { upgrade: false, matches: [], newQuality, bestQuality: 0, best: null };
+  if (!(Number(hours) > 0) || newQuality <= 0) return result;
+  const matches = findEpisodeMatches(existingFiles, newFileName);
+  result.matches = matches;
+  if (matches.length === 0) return result;
+  const qOf = f => getQualityScore(f.file_name || f.name);
+  result.best = matches.reduce((a, b) => (qOf(b) > qOf(a) ? b : a));
+  result.bestQuality = qOf(result.best);
+  if (newQuality <= result.bestQuality) return result;
+  const t = fileTimestampMs(result.best);
+  if (!t) return result;
+  result.upgrade = Date.now() - t <= Number(hours) * 3600 * 1000;
+  return result;
+}
+
+// 下载完成后：把本地同一集、画质更低、且 mtime 在 hours 内的旧文件删掉（替换旧版）。
+// 超过 hours 的旧文件保留（用户可能已经看过了）；记录键一并清理。
+export function removeLocalLowerQuality(saveDir, relDir, newFileName, { hours = 24 } = {}) {
+  const result = { removed: [] };
+  if (!(Number(hours) > 0)) return result;
+  const info = getEpisodeGroup(newFileName);
+  const newQuality = getQualityScore(newFileName);
+  if (!info || newQuality <= 0) return result;
+  const dir = relDir ? path.join(saveDir, relDir) : saveDir;
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return result;
+  }
+  const files = [];
+  for (const e of entries) {
+    if (!e.isFile() || e.name.startsWith('.') || e.name.endsWith('.part')) continue;
+    let st;
+    try { st = fs.statSync(path.join(dir, e.name)); } catch { continue; }
+    files.push({ file_name: e.name, mtimeMs: st.mtimeMs });
+  }
+  const cutoff = Date.now() - Number(hours) * 3600 * 1000;
+  for (const f of findEpisodeMatches(files, newFileName)) {
+    if (f.file_name === newFileName) continue;
+    if (getQualityScore(f.file_name) >= newQuality) continue;
+    if (!(f.mtimeMs >= cutoff)) continue;
+    try {
+      fs.unlinkSync(path.join(dir, f.file_name));
+      result.removed.push(f.file_name);
+    } catch {}
+  }
+  if (result.removed.length > 0) {
+    try {
+      const record = loadDownloadedRecord(saveDir);
+      let changed = false;
+      for (const name of result.removed) {
+        if (record.delete(downloadRecordKey(name, relDir || ''))) changed = true;
+      }
+      if (changed) saveDownloadedRecord(saveDir, record);
+    } catch {}
+  }
+  return result;
 }
 
 // 「凭什么说这几份是同一集的重复」—— 必须有可解释的证据才动手：
@@ -1760,7 +1851,7 @@ export class QuarkClient {
     return groups;
   }
 
-  async downloadAllFromFolder(pdirFid, saveDir, skipExisting = true, deleteAfter = false, { flatten = false, tips = [], keepFile = () => true, onlyTips = null } = {}) {
+  async downloadAllFromFolder(pdirFid, saveDir, skipExisting = true, deleteAfter = false, { flatten = false, tips = [], keepFile = () => true, onlyTips = null, upgradeHours = 0 } = {}) {
     log(`   列出目标文件夹中的文件...`);
     let groups = await this.collectDownloadGroups(pdirFid, { flatten });
     // 单分享/按天下载：只保留选中影视名称对应的文件，其余分享的内容不碰
@@ -1897,6 +1988,19 @@ export class QuarkClient {
             downloadedRecord.set(downloadRecordKey(s.file_name, w.relDir), true);
           }
           saveDownloadedRecord(saveDir, downloadedRecord);
+        }
+        // 下载到更高画质（如 4K）时，删掉本地 24 小时内下载的旧低画质同集文件
+        if (upgradeHours > 0) {
+          for (const s of success) {
+            const up = removeLocalLowerQuality(saveDir, w.relDir, s.file_name, { hours: upgradeHours });
+            if (up.removed.length > 0) {
+              // 内存里的记录也要同步删掉，否则下一次 saveDownloadedRecord 会把旧键写回来
+              for (const name of up.removed) {
+                downloadedRecord.delete(downloadRecordKey(name, w.relDir));
+              }
+              log(`   ⬆ 已替换本地旧版本: ${up.removed.join(', ')} → ${s.file_name}`);
+            }
+          }
         }
       }
     }
@@ -2241,7 +2345,7 @@ export function deriveShowPrefix(fileName) {
   if (!parseEpisodeInfo(raw)) return null;
   const patterns = [
     /^(.*?)(?:[-_.\s])((?:[Ss]\d{1,2}\s*[-_.\s]*[Ee]\d{1,3}).*)$/,
-    /^(.*?)(?:[-_.\s])((?:第?\s*\d+\s*[季集]).*)$/,
+    /^(.*?)(?:[-_.\s])((?:第?\s*\d+\s*[季集话話回]).*)$/,
     /^(.*?)(?:[-_.\s])((?:[Ee][Pp]?\s*\d+).*)$/,
     /^(.*?)(?:[-_.\s])((?:\d+).*)$/,
   ];
@@ -2791,17 +2895,29 @@ async function syncInternal(config, opts = {}) {
       // 都会判成「新文件」，于是每跑一次同步就多出 (2)(3)(4)... 一份，永远停不下来。
       const episodeIndex = buildEpisodeIndex(existingFiles);
       const dedupEpisodes = config.dedupEpisodesInTarget !== false;
+      const upgradeHours = Math.max(0, Number(config.qualityUpgradeHours ?? 24) || 0);
+      // finalName → 需要删除的旧版文件（新文件转存成功后才删）
+      const upgradePlans = new Map();
       const sharePrefix = shareTip ? normalizePrefix(shareTip) : '';
       const newFiles = largeFiles.filter(f => {
         const key = `${f.file_name}|${f.size || ''}`;
         if (existingMap.has(key)) return false;
         if (sharePrefix && existingMap.has(`${sharePrefix}${f.file_name}|${f.size || ''}`)) return false;
         // 最终文件名（加前缀后的那份）与目标文件夹比对：集数相同就不再转存，
-        // 不论体积是否一致、也不论现存那份是不是带序号的副本
+        // 不论体积是否一致、也不论现存那份是不是带序号的副本。
+        // 例外：4K 等更高画质出现，且现有版本是 24 小时内转存/下载的 → 允许替换旧版。
         if (dedupEpisodes) {
           const finalName = sharePrefix && !String(f.file_name).startsWith(sharePrefix)
             ? `${sharePrefix}${f.file_name}`
             : f.file_name;
+          const upgrade = shouldUpgradeQuality(finalName, existingFiles, upgradeHours);
+          if (upgrade.upgrade) {
+            log(`   ⬆ 同集画质升级: ${upgrade.best.file_name} → ${finalName}`
+              + `（${upgrade.bestQuality} → ${upgrade.newQuality}，旧版在 ${upgradeHours} 小时内）`);
+            const olds = upgrade.matches.filter(x => getQualityScore(x.file_name || x.name) < upgrade.newQuality);
+            if (olds.length > 0) upgradePlans.set(finalName, olds);
+            return true;
+          }
           if (indexHasSameEpisode(episodeIndex, finalName)) {
             log(`   ⏭ 同名集已存在: ${finalName}`);
             return false;
@@ -2857,6 +2973,24 @@ async function syncInternal(config, opts = {}) {
 
       // 无论平铺还是分文件夹，文件名都加上「影视名称-」前缀（文件夹模式下前缀在文件夹内部）
       const renamedNames = await applyNamePrefix(client, transferDirFid, results.success, shareTip);
+
+      // 画质升级：新文件确实转存成功后，再删掉旧的同集低画质版本
+      if (upgradePlans.size > 0 && renamedNames.length > 0) {
+        const renamedSet = new Set(renamedNames);
+        const oldByFid = new Map();
+        for (const [finalName, olds] of upgradePlans) {
+          if (!renamedSet.has(finalName)) continue;   // 新文件没转成功/名字被改，保留旧版
+          for (const f of olds) if (f.fid) oldByFid.set(f.fid, f.file_name);
+        }
+        if (oldByFid.size > 0) {
+          try {
+            await client.deleteFiles([...oldByFid.keys()]);
+            log(`   🗑 已替换旧版本 ${oldByFid.size} 个: ${[...oldByFid.values()].join(', ')}`);
+          } catch (e) {
+            logError(`   ✗ 删除旧版本失败: ${e.message}`);
+          }
+        }
+      }
 
       totalSuccess += results.success.length;
       totalFailed += results.failed.length;
@@ -3140,6 +3274,7 @@ async function quarkDownloadInternal(config, { forceDownload = false, onlyTips =
       tips: configTips(config),
       keepFile: name => shouldKeepFile(name, config),
       onlyTips,
+      upgradeHours: Math.max(0, Number(config.qualityUpgradeHours ?? 24) || 0),
     });
 
   if (!skipCleanup && config.cleanupAfterDays && config.cleanupAfterDays > 0) {
@@ -3264,7 +3399,7 @@ class AlistClient {
     return groups;
   }
 
-  async downloadDir(alistPath, saveDir, skipExisting = true, deleteAfter = false, { flatten = false, tips = [], keepFile = () => true, onlyTips = null } = {}) {
+  async downloadDir(alistPath, saveDir, skipExisting = true, deleteAfter = false, { flatten = false, tips = [], keepFile = () => true, onlyTips = null, upgradeHours = 0 } = {}) {
     log(`   列出文件夹: ${alistPath} ...`);
     let groups = await this.collectDownloadGroups(alistPath, { flatten });
     // 单分享/按天下载：只保留选中影视名称对应的文件，其余分享的内容不碰
@@ -3373,6 +3508,7 @@ class AlistClient {
       if (w.toDownload.length === 0) continue;
       if (w.relDir) fs.mkdirSync(w.destDir, { recursive: true });
       const queue = [...w.toDownload];
+      const upgrades = [];
       const worker = async () => {
         while (queue.length > 0) {
           const f = queue.shift();
@@ -3387,12 +3523,24 @@ class AlistClient {
               downloadedRecord.set(downloadRecordKey(f.name, w.relDir), true);
               saveDownloadedRecord(saveDir, downloadedRecord);
             }
+            if (upgradeHours > 0) upgrades.push(f.name);
           } catch (e) {
             log(`   ✗ ${w.relDir ? `${w.relDir}/` : ''}${f.name}: ${e.message}`);
           }
         }
       };
       await Promise.all(Array.from({ length: concurrency }, () => worker()));
+      // 下载到更高画质（如 4K）时，删掉本地 24 小时内下载的旧低画质同集文件
+      for (const name of upgrades) {
+        const up = removeLocalLowerQuality(saveDir, w.relDir, name, { hours: upgradeHours });
+        if (up.removed.length > 0) {
+          // 内存里的记录也要同步删掉，否则下一次 saveDownloadedRecord 会把旧键写回来
+          for (const oldName of up.removed) {
+            downloadedRecord.delete(downloadRecordKey(oldName, w.relDir));
+          }
+          log(`   ⬆ 已替换本地旧版本: ${up.removed.join(', ')} → ${name}`);
+        }
+      }
     }
     log(`\n   下载完成: ${completed}/${totalToDownload} 个`);
     if (successNames.length > 0) {
@@ -3726,6 +3874,7 @@ async function alistInternal(config, { skipExisting = true, onlyTips = null, ski
       tips: configTips(config),
       keepFile: name => shouldKeepFile(name, config),
       onlyTips,
+      upgradeHours: Math.max(0, Number(config.qualityUpgradeHours ?? 24) || 0),
     });
   log(`   AList下载完成`);
 
