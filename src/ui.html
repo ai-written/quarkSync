@@ -240,7 +240,8 @@
     table.share-table tr.share-row > td[data-label="链接"] { grid-column: 1 / -1; grid-row: 3; }
     table.share-table tr.share-row > td.wd-cell { grid-column: 1 / -1; grid-row: 4; grid-template-columns: auto minmax(0, 1fr) auto; }
     /* 更多筛选：默认收起；勾选后显示 多久内更新 / 最小体积 MB / 最多转存 */
-    table.share-table tr.share-row > td[data-label].share-extra { display: none; }
+    /* 展开时每项各占整行（跳两列）：标签 + 输入框共用整行宽，避免 500 / 1024 这类数字被挤进右半列截断 */
+    table.share-table tr.share-row > td[data-label].share-extra { display: none; grid-column: 1 / -1; }
     table.share-table tr.share-row:has(.more-chk:checked) > td[data-label].share-extra { display: grid; }
     /* 触控高度 ≥40px */
     table.share-table input[type=text], table.share-table input[type=number],
