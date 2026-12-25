@@ -205,6 +205,17 @@
     .wrap { padding: 12px 12px 0; }
     .tabs { gap: 2px; margin-bottom: 10px; }
     .tabs button { padding: 9px 10px; }
+    /* 平板宽度也要用手指点：表头说明、页面帮助和折叠说明都留出 40px 高触控区 */
+    table.share-table { min-width: 1080px; }
+    table.share-table th .col-help { display: inline-flex; align-items: center; justify-content: center;
+                                     width: 40px; height: 40px; margin-left: 0; padding: 0; }
+    /* 列宽原本是内联样式；给说明按钮留出 40px 宽后在这里覆盖，避免挤到下一列表头 */
+    table.share-table th:nth-child(5) { width: 128px !important; }
+    table.share-table th:nth-child(6) { width: 124px !important; }
+    table.share-table th:nth-child(7) { width: 132px !important; }
+    table.share-table th:nth-child(8) { width: 112px !important; }
+    .card > .card-hd .help-btn { min-height: 40px; padding: 6px 12px; }
+    .share-help > summary { padding: 11px 0; }
     #panel-shares.active { overflow-y: auto; overflow-x: hidden; }
     #panel-shares > .card,
     #panel-shares > .card > .card-bd { flex: none; }
@@ -214,7 +225,6 @@
   /* 第 4 步：≤640px 用同一套 DOM 纯 CSS 重排成卡片列表（thead 隐藏，td 用 data-label 显示字段名） */
   @media (max-width: 640px) {
     #panel-shares > .card { padding: 12px; }
-    .card > .card-hd .help-btn { min-height: 40px; padding: 6px 12px; }
     #panel-shares .tablewrap { border: none; background: transparent; }
     table.share-table { display: block; width: 100%; min-width: 0; }
     table.share-table thead { display: none; }
@@ -228,18 +238,19 @@
     }
     table.share-table tr.share-row:last-child { margin-bottom: 0; }
     table.share-table tr.share-row > td { display: block; min-width: 0; padding: 0; border: none; }
-    table.share-table tr.share-row > td.idx { grid-column: 1; grid-row: 1; }
-    table.share-table tr.share-row > td.col-act { grid-column: 1 / -1; grid-row: 1; justify-self: end; text-align: right; }
+    /* 行号标签和操作按钮各占一行：操作按钮较宽，和「备用组 / 今天」挤在同一行时会互相遮挡 */
+    table.share-table tr.share-row > td.idx { grid-column: 1 / -1; grid-row: 1; }
+    table.share-table tr.share-row > td.col-act { grid-column: 1 / -1; grid-row: 2; justify-self: end; text-align: right; }
     table.share-table tr.share-row > td[data-label] { display: grid; grid-template-columns: auto minmax(0, 1fr);
       align-items: center; column-gap: 6px; min-height: 40px; }
     table.share-table tr.share-row > td[data-label]::before { content: attr(data-label); font-size: 12px;
       font-weight: 600; color: #57606a; white-space: nowrap; }
-    /* 第一行：#序号 | 操作；第二行：影视名称 | 提取码；第三行：链接；第四行：周几更新 + 更多筛选 */
-    table.share-table tr.share-row > td[data-label="影视名称"] { grid-column: 1; grid-row: 2; }
-    table.share-table tr.share-row > td[data-label="提取码"] { grid-column: 2; grid-row: 2; }
-    table.share-table tr.share-row > td[data-label="链接"] { grid-column: 1 / -1; grid-row: 3; }
-    table.share-table tr.share-row > td.wd-cell { grid-column: 1 / -1; grid-row: 4; grid-template-columns: auto minmax(0, 1fr) auto; }
-    /* 更多筛选：默认收起；勾选后显示 多久内更新 / 最小体积 MB / 最多转存 */
+    /* 第一行：#序号；第二行：操作；第三行：影视名称 | 提取码；第四行：链接；第五行：周几更新 + 更多筛选 */
+    table.share-table tr.share-row > td[data-label="影视名称"] { grid-column: 1; grid-row: 3; }
+    table.share-table tr.share-row > td[data-label="提取码"] { grid-column: 2; grid-row: 3; }
+    table.share-table tr.share-row > td[data-label="链接"] { grid-column: 1 / -1; grid-row: 4; }
+    table.share-table tr.share-row > td.wd-cell { grid-column: 1 / -1; grid-row: 5; grid-template-columns: auto minmax(0, 1fr) auto; }
+    /* 更多筛选：无覆盖值时收起，已有覆盖值时由脚本默认勾选；勾选后显示 多久内更新 / 最小体积 MB / 最多转存 */
     /* 展开时每项各占整行（跳两列）：标签 + 输入框共用整行宽，避免 500 / 1024 这类数字被挤进右半列截断 */
     table.share-table tr.share-row > td[data-label].share-extra { display: none; grid-column: 1 / -1; }
     table.share-table tr.share-row:has(.more-chk:checked) > td[data-label].share-extra { display: grid; }
@@ -261,7 +272,6 @@
     table.share-table .wd-pop .wd-ft { margin-top: 4px; padding-top: 4px; }
     table.share-table .wd-pop .wd-ft button { height: 40px; padding: 4px 12px; font-size: 13px; }
     .modal-close { min-width: 40px; min-height: 40px; }
-    .share-help > summary { padding: 6px 0; }
   }
 </style>
 </head>
@@ -783,7 +793,9 @@ function updateWdSummary(tr) {
     : '未选 = 每天同步（点击选择星期）';
 }
 
-function renderShares(list) {
+// extraOpen 只用于「添加分享」时保留用户当前手动展开的“更多筛选”（不是配置字段）。
+// 普通加载 / 保存后则根据该行是否已有覆盖值决定是否展开，避免把手机上正在生效的筛选藏起来。
+function renderShares(list, extraOpen) {
   const body = $('shareBody');
   body.innerHTML = '';
   const rows = (list || []);
@@ -793,13 +805,16 @@ function renderShares(list) {
     body.appendChild(tr);
     return;
   }
-  rows.forEach(item => {
+  rows.forEach((item, index) => {
     const isStr = typeof item === 'string';
     const obj = isStr ? { url: item } : item;
     const urlIsArr = Array.isArray(obj.url);
     const urlText = urlIsArr ? obj.url.join('\n') : (obj.url || '');
     const days = normDays(obj.updateDays);
     const wdText = wdSummary(days);
+    const hasSavedExtra = [obj.hours, obj.minFileSizeMB, obj.maxFilesPerShare]
+      .some(v => v !== undefined && v !== null && String(v).trim() !== '');
+    const openExtra = Array.isArray(extraOpen) ? extraOpen[index] === true : hasSavedExtra;
     const wdTitle = days.length
       ? `每周${days.map(d => WD_LABELS[d - 1]).join('、')}更新（点击修改）`
       : '未选 = 每天同步（点击选择星期）';
@@ -808,10 +823,10 @@ function renderShares(list) {
     tr.className = 'share-row';
     tr.innerHTML = `
       <td class="idx"></td>
-      <td data-label="影视名称"><input type="text" data-f="tip" value="${esc(obj.tip)}" placeholder="如：遮天"></td>
-      <td data-label="链接"><textarea rows="${urlIsArr ? 3 : 1}" data-f="url"
+      <td data-label="影视名称"><input type="text" data-f="tip" aria-label="影视名称" value="${esc(obj.tip)}" placeholder="如：遮天"></td>
+      <td data-label="链接"><textarea rows="${urlIsArr ? 3 : 1}" data-f="url" aria-label="链接"
             placeholder="https://pan.quark.cn/s/xxxxxx&#10;（换行填写多个即为备用链接组）">${esc(urlText)}</textarea></td>
-      <td data-label="提取码"><input type="text" data-f="password" value="${esc(obj.password)}" placeholder="提取码"></td>
+      <td data-label="提取码"><input type="text" data-f="password" aria-label="提取码" value="${esc(obj.password)}" placeholder="提取码"></td>
       <td class="wd-cell" data-label="周几更新">
         <button type="button" class="wd-btn${days.length === 0 ? ' empty' : ''}" data-act="wd" title="${esc(wdTitle)}">
           <span class="sum">${esc(wdText)}</span><span class="caret">▾</span>
@@ -822,11 +837,11 @@ function renderShares(list) {
           ).join('')}
           <div class="wd-ft"><button type="button" data-act="wd-clear">清空（每天）</button></div>
         </div>
-        <label class="more-toggle"><input type="checkbox" class="more-chk">更多筛选<span class="more-caret">▾</span></label>
+        <label class="more-toggle"><input type="checkbox" class="more-chk"${openExtra ? ' checked' : ''}>更多筛选<span class="more-caret">▾</span></label>
       </td>
-      <td class="share-extra" data-label="多久内更新"><input type="text" data-f="hours" value="${esc(obj.hours)}" placeholder="继承"></td>
-      <td class="share-extra" data-label="最小体积 MB"><input type="number" min="0" data-f="minFileSizeMB" value="${esc(obj.minFileSizeMB)}" placeholder="继承"></td>
-      <td class="share-extra" data-label="最多转存"><input type="number" min="0" data-f="maxFilesPerShare" value="${esc(obj.maxFilesPerShare)}" placeholder="继承"></td>
+      <td class="share-extra" data-label="多久内更新"><input type="text" data-f="hours" aria-label="多久内更新" value="${esc(obj.hours)}" placeholder="继承"></td>
+      <td class="share-extra" data-label="最小体积 MB"><input type="number" min="0" data-f="minFileSizeMB" aria-label="最小体积 MB" value="${esc(obj.minFileSizeMB)}" placeholder="继承"></td>
+      <td class="share-extra" data-label="最多转存"><input type="number" min="0" data-f="maxFilesPerShare" aria-label="最多转存" value="${esc(obj.maxFilesPerShare)}" placeholder="继承"></td>
       <td class="col-act">
         <button data-act="sync">同步</button><button data-act="sync-dl">同步+下载</button><button class="danger" data-act="del">删除</button>
       </td>
@@ -931,8 +946,11 @@ function addShare() {
   const filterBox = $('shareFilter');
   if (filterBox && filterBox.value) filterBox.value = '';
   const existing = collectShares();
+  // 收集当前每行“更多筛选”的展开状态；空行也手动展开了的话，添加新行后不能替用户收起
+  const extraOpen = [...$('shareBody').querySelectorAll('tr.share-row')]
+    .map(tr => Boolean((tr.querySelector('.more-chk') || {}).checked));
   existing.push({ url: '' });
-  renderShares(existing);
+  renderShares(existing, [...extraOpen, false]);
   // 聚焦到新行的链接框，便于直接粘贴
   const rows = $('shareBody').querySelectorAll('tr.share-row');
   const last = rows[rows.length - 1];
@@ -1098,11 +1116,21 @@ window.addEventListener('resize', () => closeColPops());
 document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', closeColPops));
 
 // 页面级帮助弹窗：打开时把 #shareHelp 里那份说明的 DOM 克隆进弹窗（不复制第二份文案）
+let shareHelpReturnFocus = null;
+function shareHelpFocusable() {
+  const mask = $('shareHelpModal');
+  if (!mask) return [];
+  return [...mask.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')]
+    .filter(el => el.getClientRects().length > 0);
+}
 function openShareHelp() {
   const src = $('shareHelp') ? $('shareHelp').querySelector('.share-help-bd') : null;
   const mask = $('shareHelpModal');
   const body = $('shareHelpBody');
   if (!src || !mask || !body) return;
+  if (!mask.hidden) return;
+  shareHelpReturnFocus = document.activeElement && document.activeElement !== document.body
+    ? document.activeElement : $('shareHelpBtn');
   closeWdPops();
   closeColPops();
   body.innerHTML = '';
@@ -1110,15 +1138,36 @@ function openShareHelp() {
   mask.hidden = false;
   const closeBtn = $('shareHelpClose');
   if (closeBtn) closeBtn.focus();
+  // 模态说明打开期间禁止键盘 / 辅助技术进入遮罩后的配置页面（避免误触“放弃修改”）
+  const app = $('app');
+  if (app) { app.inert = true; app.setAttribute('aria-hidden', 'true'); }
 }
 function closeShareHelp() {
   const mask = $('shareHelpModal');
-  if (mask && !mask.hidden) mask.hidden = true;
+  if (!mask || mask.hidden) return;
+  mask.hidden = true;
+  const app = $('app');
+  if (app) { app.inert = false; app.removeAttribute('aria-hidden'); }
+  const back = shareHelpReturnFocus;
+  shareHelpReturnFocus = null;
+  if (back && typeof back.focus === 'function') back.focus();
 }
 $('shareHelpBtn').onclick = openShareHelp;
 $('shareHelpClose').onclick = closeShareHelp;
 $('shareHelpModal').addEventListener('click', e => { if (e.target === $('shareHelpModal')) closeShareHelp(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') closeShareHelp(); });
+document.addEventListener('keydown', e => {
+  const mask = $('shareHelpModal');
+  if (!mask || mask.hidden) return;
+  if (e.key === 'Escape') { closeShareHelp(); return; }
+  if (e.key !== 'Tab') return;
+  const focusable = shareHelpFocusable();
+  if (focusable.length === 0) { e.preventDefault(); return; }
+  const first = focusable[0];
+  const last = focusable[focusable.length - 1];
+  const active = document.activeElement;
+  if (e.shiftKey && (active === first || !mask.contains(active))) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && (active === last || !mask.contains(active))) { e.preventDefault(); first.focus(); }
+});
 
 async function loadConfig() {
   const d = await api('GET', '/api/config');
@@ -1182,7 +1231,9 @@ $('shareFilter').addEventListener('input', applyShareFilter);
 // 周几下拉是 fixed 定位的浮层：点面板外、按 Esc、滚动/缩放窗口都要收起，
 // 否则面板会脱离按钮悬在页面上（滚动用捕获监听，tablewrap 内部滚动也能收到）
 document.addEventListener('click', e => {
-  if (!e.target || !e.target.closest || !e.target.closest('.wd-cell')) closeWdPops();
+  // 只有点到下拉本身才保留它。点同一 .wd-cell 里的“更多筛选”也必须收起：
+  // 展开筛选会改变行高，fixed 定位的旧下拉不会跟着按钮移动。
+  if (!e.target || !e.target.closest || !e.target.closest('.wd-pop')) closeWdPops();
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeWdPops(); });
 document.addEventListener('scroll', () => closeWdPops(), true);
